@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Household Finance Report</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Montserrat:wght@600;700&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary: #0B5FFF;
+            --accent1: #10B981;
+            --accent2: #EF4444;
+            --dark: #0F172A;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #F1F5F9;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+            overflow-x: hidden; /* Prevent scroll during transitions */
+        }
+
+        h1, h2, h3, .font-heading {
+            font-family: 'Montserrat', sans-serif;
+        }
+
+        /* --- Animations --- */
+        .fade-in {
+            animation: fadeIn 0.5s ease-out forwards;
+        }
+
+        .slide-up {
+            animation: slideUp 0.4s ease-out forwards;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .transition-smooth {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* --- Loader --- */
+        #loader-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.9);
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s ease;
+        }
+
+        #loader-overlay.active {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 4px solid #E2E8F0;
+            border-top: 4px solid #0B5FFF;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        /* --- A4 Paper Logic --- */
+        .a4-page {
+            width: 210mm;
+            height: 296mm; 
+            background: white;
+            position: relative;
+            margin: 0 auto 2rem auto;
+            padding: 20mm;
+            box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- Responsive Preview Scaler --- */
+        #report-container {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transform-origin: top center;
+        }
+
+        @media screen and (max-width: 850px) {
+            .a4-wrapper {
+                transform: scale(0.45);
+                transform-origin: top center;
+                margin-bottom: -140mm;
+            }
+        }
+        
+        @media screen and (min-width: 851px) and (max-width: 1100px) {
+            .a4-wrapper {
+                transform: scale(0.75);
+                margin-bottom: -50mm;
+            }
+        }
+
+        /* --- Print Specifics --- */
+        @media print {
+            body { background: white; }
+            .no-print { display: none !important; }
+            #loader-overlay { display: none !important; }
+            .a4-wrapper { 
+                transform: none !important; 
+                margin: 0 !important; 
+                height: auto;
+            }
+            .a4-page {
+                margin: 0;
+                box-shadow: none;
+                page-break-after: always;
+                height: 297mm;
+                width: 210mm;
+            }
+            canvas { max-width: 100% !important; }
+        }
+
+        .cover-gradient {
+            background: linear-gradient(180deg, #0B5FFF 0%, #F8FAFF 100%);
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- Loading Overlay -->
+    <div id="loader-overlay">
+        <div class="spinner mb-4"></div>
+        <p class="text-blue-600 font-medium animate-pulse">Processing Data...</p>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="bg-white border-b border-gray-200 sticky top-0 z-50 no-print transition-smooth">
+        <div class="max-w-7xl mx-auto px-4">
+            <div class="flex justify-between h-16">
+                <div class="flex items-center gap-2">
+                    <div class="bg-blue-600 p-2 rounded-lg text-white shadow-md transition-smooth hover:scale-105">
+                        <i data-lucide="wallet"></i>
+                    </div>
+                    <span class="font-heading font-bold text-xl text-slate-800 tracking-tight">HouseholdFin</span>
+                </div>
+                <div class="flex items-center gap-4">
+                    <button onclick="switchView('dashboard')" id="btn-dashboard" class="px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg transition-all duration-200 hover:bg-blue-100">Dashboard</button>
+                    <button onclick="switchView('report')" id="btn-report" class="px-4 py-2 text-sm font-medium text-slate-500 hover:text-blue-600 transition-all duration-200">Report View</button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- === DASHBOARD VIEW === -->
+    <main id="dashboard-view" class="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 fade-in">
+        
+        <!-- User Welcome / Settings -->
+        <div class="mb-8 flex flex-col md:flex-row md:items-center justify-between gap-4 slide-up">
+            <div>
+                <h1 class="text-2xl font-bold font-heading text-slate-900">Dashboard</h1>
+                <p class="text-slate-500 text-sm">Manage your monthly finances.</p>
+            </div>
+            <div class="bg-white p-3 rounded-lg shadow-sm border border-slate-200 flex items-center gap-3">
+                <div class="bg-slate-100 p-2 rounded-full text-slate-500">
+                    <i data-lucide="user" class="w-4 h-4"></i>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-[10px] uppercase font-bold text-slate-400">Household Name</label>
+                    <input type="text" id="username-input" class="text-sm font-bold text-slate-800 border-none focus:ring-0 p-0 w-40 placeholder-slate-300" placeholder="Enter Name..." onblur="saveUsername()">
+                </div>
+            </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6 slide-up" style="animation-delay: 0.1s;">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 transition-smooth hover:shadow-md hover:-translate-y-1">
+                <p class="text-slate-500 text-sm font-medium">Total Income</p>
+                <h3 class="text-2xl font-bold text-emerald-500" id="dash-income">₹ 0</h3>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 transition-smooth hover:shadow-md hover:-translate-y-1">
+                <p class="text-slate-500 text-sm font-medium">Total Expenses</p>
+                <h3 class="text-2xl font-bold text-red-500" id="dash-expense">₹ 0</h3>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 transition-smooth hover:shadow-md hover:-translate-y-1">
+                <p class="text-slate-500 text-sm font-medium">Net Balance</p>
+                <h3 class="text-2xl font-bold text-blue-600" id="dash-balance">₹ 0</h3>
+            </div>
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 transition-smooth hover:shadow-md hover:-translate-y-1">
+                <p class="text-slate-500 text-sm font-medium">Savings Rate</p>
+                <h3 class="text-2xl font-bold text-slate-700" id="dash-savings">0%</h3>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6 slide-up" style="animation-delay: 0.2s;">
+            <!-- Form -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-fit">
+                <h3 class="font-heading font-bold text-lg mb-4 flex items-center gap-2">
+                    <i data-lucide="plus-circle" class="text-blue-600"></i> Add Transaction
+                </h3>
+                <form id="tx-form" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">Date</label>
+                        <input type="date" id="inp-date" required class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">Type</label>
+                            <select id="inp-type" class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                                <option value="Income">Income</option>
+                                <option value="Expense">Expense</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">Amount</label>
+                            <input type="number" id="inp-amount" required placeholder="0.00" class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">Category</label>
+                        <input type="text" id="inp-category" required placeholder="e.g. Rent, Groceries" class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">Payee / Source</label>
+                        <input type="text" id="inp-payee" required placeholder="Who?" class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">Note (Optional)</label>
+                        <input type="text" id="inp-note" class="w-full border rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 text-white py-2.5 rounded-lg hover:bg-blue-700 font-medium text-sm shadow-md transition-all hover:shadow-lg active:scale-95">Add Entry</button>
+                </form>
+            </div>
+
+            <!-- List -->
+            <div class="lg:col-span-2 bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-heading font-bold text-lg">Recent Transactions</h3>
+                    <button onclick="loadSampleData()" class="text-xs text-blue-600 hover:underline">Load Sample Data</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-gray-50 text-gray-500 text-left">
+                            <tr>
+                                <th class="p-3 font-medium rounded-l-lg">Date</th>
+                                <th class="p-3 font-medium">Category</th>
+                                <th class="p-3 font-medium text-right">Amount</th>
+                                <th class="p-3 font-medium text-right rounded-r-lg">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dash-table-body" class="divide-y divide-gray-100">
+                            <!-- JS will inject rows here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer Copyright -->
+        <div class="mt-12 text-center text-slate-400 text-xs pb-4">
+            &copy; 2025 HouseholdFin by <span class="font-semibold text-slate-500">@shaifin</span>
+        </div>
+    </main>
+
+    <!-- === REPORT VIEW (A4) === -->
+    <div id="report-view" class="hidden bg-slate-200 min-h-screen pb-10">
+        
+        <!-- Toolbar -->
+        <div class="bg-white p-4 shadow-sm mb-8 no-print sticky top-16 z-40 slide-up">
+            <div class="max-w-4xl mx-auto flex justify-between items-center">
+                <span class="text-slate-600 text-sm font-medium flex items-center gap-2">
+                    <i data-lucide="file-check" class="w-4 h-4 text-emerald-500"></i>
+                    A4 Print Preview (Scaled to Fit)
+                </span>
+                <button onclick="window.print()" class="flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg hover:bg-blue-700 text-sm font-medium shadow-md transition-all hover:-translate-y-0.5">
+                    <i data-lucide="printer" class="w-4 h-4"></i> Download / Print PDF
+                </button>
+            </div>
+        </div>
+
+        <div id="report-container" class="fade-in">
+
+            <!-- PAGE 1: COVER -->
+            <div class="a4-wrapper">
+                <div class="a4-page">
+                    <!-- Top Gradient Area -->
+                    <div class="absolute top-0 left-0 w-full h-1/3 cover-gradient z-0"></div>
+                    
+                    <div class="z-10 flex-1 flex flex-col justify-center px-8">
+                        <div class="bg-white p-12 rounded-2xl shadow-xl border border-slate-100 text-center relative overflow-hidden">
+                            <div class="flex justify-center mb-6">
+                                <div class="bg-blue-600 p-5 rounded-2xl shadow-lg">
+                                    <i data-lucide="wallet" class="w-12 h-12 text-white"></i>
+                                </div>
+                            </div>
+                            <h1 class="text-4xl font-bold text-slate-900 mb-4 tracking-tight">Household Report</h1>
+                            <h2 class="text-xl text-slate-500 font-medium mb-8">Monthly Income & Expense — <span id="report-month">November 2025</span></h2>
+                            
+                            <div class="w-20 h-1.5 bg-emerald-500 mx-auto mb-10 rounded-full"></div>
+    
+                            <div class="text-left inline-block space-y-3 text-sm text-slate-500 bg-slate-50 p-6 rounded-xl border border-slate-100">
+                                <p><span class="font-bold text-slate-800 w-28 inline-block">Prepared for:</span> <span id="report-username">Family Admin</span></p>
+                                <p><span class="font-bold text-slate-800 w-28 inline-block">Date:</span> <span id="report-date"></span></p>
+                                <p><span class="font-bold text-slate-800 w-28 inline-block">Status:</span> Generated</p>
+                            </div>
+                        </div>
+                    </div>
+    
+                    <!-- Footer -->
+                    <div class="h-16 bg-slate-900 absolute bottom-0 left-0 w-full flex items-center justify-between px-10">
+                        <span class="text-white/50 text-xs">Confidential Financial Report</span>
+                        <div class="text-white/50 text-xs flex gap-4">
+                            <span>@shaifin</span>
+                            <span>Page 1</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PAGE 2: EXECUTIVE SUMMARY -->
+            <div class="a4-wrapper">
+                <div class="a4-page">
+                    <h2 class="text-2xl font-bold text-blue-600 mb-1">Executive Summary</h2>
+                    <p class="text-slate-500 text-sm mb-8">Totals and quick insights for the period</p>
+    
+                    <!-- Summary Cards -->
+                    <div class="grid grid-cols-2 gap-6 mb-8">
+                        <div class="p-6 bg-slate-50 rounded-lg border border-slate-100">
+                            <p class="text-sm text-slate-500 mb-1">Total Income</p>
+                            <p class="text-3xl font-bold text-emerald-500" id="rep-income">₹0</p>
+                        </div>
+                        <div class="p-6 bg-slate-50 rounded-lg border border-slate-100">
+                            <p class="text-sm text-slate-500 mb-1">Total Expenses</p>
+                            <p class="text-3xl font-bold text-red-500" id="rep-expense">₹0</p>
+                        </div>
+                        <div class="p-6 bg-slate-50 rounded-lg border border-slate-100">
+                            <p class="text-sm text-slate-500 mb-1">Net Balance</p>
+                            <p class="text-3xl font-bold text-blue-600" id="rep-balance">₹0</p>
+                        </div>
+                        <div class="p-6 bg-slate-50 rounded-lg border border-slate-100">
+                            <p class="text-sm text-slate-500 mb-1">Savings Rate</p>
+                            <p class="text-3xl font-bold text-slate-800" id="rep-savings">0%</p>
+                        </div>
+                    </div>
+    
+                    <div class="grid grid-cols-2 gap-8 flex-1">
+                        <div>
+                            <h3 class="font-bold text-lg mb-4 text-slate-800">Expense Breakdown</h3>
+                            <div class="relative h-64 w-full">
+                                <canvas id="chart-pie-summary"></canvas>
+                            </div>
+                        </div>
+                        <div>
+                            <h3 class="font-bold text-lg mb-4 text-slate-800">Daily Balance Trend</h3>
+                            <div class="bg-slate-50 rounded-lg p-2 h-64 w-full">
+                                <canvas id="chart-line-summary"></canvas>
+                            </div>
+                        </div>
+                    </div>
+    
+                    <div class="mt-auto pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-400">
+                        <span>&copy; shaifin</span>
+                        <span>Page 2</span>
+                    </div>
+                </div>
+            </div>
+             <!-- PAGE 3: CATEGORY DETAIL -->
+            <div class="a4-wrapper">
+                <div class="a4-page">
+                    <h2 class="text-2xl font-bold text-blue-600 mb-6">Spending by Category</h2>
+                    
+                    <div class="flex-1 flex flex-col">
+                        <div class="w-full h-80 mb-8 flex justify-center">
+                            <canvas id="chart-pie-detail"></canvas>
+                        </div>
+    
+                        <div class="w-full">
+                            <table class="w-full text-sm text-left">
+                                <thead class="bg-slate-100 text-slate-600">
+                                    <tr>
+                                        <th class="p-3 rounded-l-lg">Category</th>
+                                        <th class="p-3 text-right">Amount</th>
+                                        <th class="p-3 text-right rounded-r-lg">% of Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="cat-table-body" class="divide-y divide-slate-100">
+                                    <!-- JS Injected -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+    
+                    <div class="mt-auto pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-400">
+                        <span>&copy; shaifin</span>
+                        <span>Page 3</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PAGE 4: TRANSACTIONS -->
+            <div class="a4-wrapper">
+                <div class="a4-page">
+                    <h2 class="text-2xl font-bold text-blue-600 mb-6">Transaction History</h2>
+                    
+                    <div class="flex-1">
+                        <table class="w-full text-xs text-left">
+                            <thead>
+                                <tr class="bg-slate-900 text-white">
+                                    <th class="p-2 font-medium">Date</th>
+                                    <th class="p-2 font-medium">Type</th>
+                                    <th class="p-2 font-medium">Category</th>
+                                    <th class="p-2 font-medium">Payee</th>
+                                    <th class="p-2 font-medium text-right">Amount</th>
+                                    <th class="p-2 font-medium text-right">Balance</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tx-table-body" class="text-slate-600">
+                                <!-- JS Injected -->
+                            </tbody>
+                        </table>
+                    </div>
+    
+                    <div class="mt-auto pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-400">
+                        <span>&copy; shaifin</span>
+                        <span>Page 4</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PAGE 5: NOTES -->
+            <div class="a4-wrapper">
+                <div class="a4-page">
+                    <h2 class="text-2xl font-bold text-blue-600 mb-6">Notes & Methodology</h2>
+                    
+                    <div class="flex-1 text-sm text-slate-600 leading-relaxed space-y-6">
+                        <div class="p-6 bg-slate-50 rounded-xl border border-slate-100">
+                            <h3 class="font-bold text-slate-900 mb-3">Data Source</h3>
+                            <p>The data presented in this report is sourced from the local browser storage (localStorage). No data is transmitted to external servers.</p>
+                        </div>
+    
+                        <div class="space-y-2">
+                             <h3 class="font-bold text-slate-900">Report Parameters</h3>
+                             <ul class="list-disc pl-5 space-y-1">
+                               <li><span class="font-semibold">Currency:</span> Indian Rupees (₹).</li>
+                               <li><span class="font-semibold">Balance Calculation:</span> Running balance = previous balance + income − expense.</li>
+                             </ul>
+                        </div>
+    
+                        <div class="mt-12 p-4 border-l-4 border-blue-600 bg-blue-50">
+                            <p class="italic text-blue-800">
+                              "Financial freedom is available to those who learn about it and work for it."
+                            </p>
+                        </div>
+                    </div>
+    
+                    <div class="mt-auto pt-4 border-t border-slate-200 flex justify-between text-xs text-slate-400">
+                        <span>&copy; shaifin</span>
+                        <span>Page 5</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- === JAVASCRIPT LOGIC === -->
+    <script>
+        // --- State Management ---
+        const SAMPLE_DATA = [
+            { id: 1, date: '2025-11-01', type: 'Income', category: 'Salary', payee: 'Company ABC', amount: 50000, note: 'Salary' },
+            { id: 2, date: '2025-11-02', type: 'Expense', category: 'Rent', payee: 'Landlord', amount: 18000, note: 'Rent' },
+            { id: 3, date: '2025-11-05', type: 'Expense', category: 'Groceries', payee: 'SuperMart', amount: 4200, note: 'Weekly' },
+            { id: 4, date: '2025-11-07', type: 'Expense', category: 'Utilities', payee: 'Electricity', amount: 1200, note: 'Bill' },
+            { id: 5, date: '2025-11-10', type: 'Income', category: 'Freelance', payee: 'Client XYZ', amount: 15000, note: 'Project' },
+            { id: 6, date: '2025-11-12', type: 'Expense', category: 'Transport', payee: 'Uber', amount: 1200, note: 'Travel' },
+            { id: 7, date: '2025-11-20', type: 'Expense', category: 'Groceries', payee: 'SuperMart', amount: 5000, note: 'Restock' },
+            { id: 8, date: '2025-11-25', type: 'Expense', category: 'Entertainment', payee: 'MovieHouse', amount: 450, note: 'Movie' },
+            { id: 9, date: '2025-11-30', type: 'Expense', category: 'Savings', payee: 'Bank', amount: 12500, note: 'Save' },
+        ];
+
+        let transactions = JSON.parse(localStorage.getItem('transactions')) || [];
+        let username = localStorage.getItem('username') || "Family Admin";
+        let pieChartSummary, lineChartSummary, pieChartDetail;
+
+        // --- Init ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Set default date
+            document.getElementById('inp-date').valueAsDate = new Date();
+            document.getElementById('report-date').innerText = new Date().toLocaleDateString('en-GB');
+            document.getElementById('username-input').value = username;
+            
+            lucide.createIcons();
+            
+            // Check for animation support
+            document.body.classList.add('fade-in');
+            
+            updateUI();
+        });
+
+        // --- Loading Simulation ---
+        function showLoading(callback) {
+            const loader = document.getElementById('loader-overlay');
+            loader.classList.add('active');
+            
+            // Simulate processing time for UX smoothness
+            setTimeout(() => {
+                if (callback) callback();
+                loader.classList.remove('active');
+            }, 600); // 0.6 second delay
+        }
+
+        // --- Core Functions ---
+        function saveUsername() {
+            const val = document.getElementById('username-input').value;
+            if(val.trim() !== "") {
+                username = val;
+                localStorage.setItem('username', username);
+                updateUI(); // To update report preview text
+            }
+        }
+
+        function loadSampleData() {
+            showLoading(() => {
+                transactions = [...SAMPLE_DATA];
+                saveData();
+                updateUI();
+            });
+        }
+
+        function saveData() {
+            localStorage.setItem('transactions', JSON.stringify(transactions));
+        }
+
+        function formatCurrency(num) {
+            return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(num);
+        }
+
+        function formatDate(dateStr) {
+            const d = new Date(dateStr);
+            return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        }
+
+        function calculateStats() {
+            let income = 0;
+            let expense = 0;
+            let balance = 0;
+            const categoryMap = {};
+            const dailyData = {};
+
+            // Sort by date
+            const sorted = [...transactions].sort((a,b) => new Date(a.date) - new Date(b.date));
+            const processedRows = [];
+
+            sorted.forEach(tx => {
+                const amt = parseFloat(tx.amount);
+                if(tx.type === 'Income') {
+                    income += amt;
+                    balance += amt;
+                } else {
+                    expense += amt;
+                    balance -= amt;
+                    
+                    if(!categoryMap[tx.category]) categoryMap[tx.category] = 0;
+                    categoryMap[tx.category] += amt;
+                }
+
+                // Daily Balance logic
+                const day = new Date(tx.date).getDate();
+                dailyData[day] = balance; 
+
+                processedRows.push({...tx, runningBalance: balance});
+            });
+
+            // Fill gaps in daily data for line chart
+            const chartLabels = [];
+            const chartData = [];
+            let lastBal = 0;
+            for(let i=1; i<=30; i++) {
+                if(dailyData[i] !== undefined) lastBal = dailyData[i];
+                chartLabels.push(i);
+                chartData.push(lastBal);
+            }
+
+            return {
+                income, expense, balance, 
+                savingsRate: income > 0 ? ((income - expense)/income * 100).toFixed(1) : 0,
+                rows: processedRows,
+                categories: categoryMap,
+                chartLabels,
+                chartData
+            };
+        }
+
+        function updateUI() {
+            const stats = calculateStats();
+             // 1. Update Dashboard
+            document.getElementById('dash-income').innerText = formatCurrency(stats.income);
+            document.getElementById('dash-expense').innerText = formatCurrency(stats.expense);
+            document.getElementById('dash-balance').innerText = formatCurrency(stats.balance);
+            document.getElementById('dash-savings').innerText = stats.savingsRate + '%';
+
+            // Dashboard Table
+            const dashTable = document.getElementById('dash-table-body');
+            dashTable.innerHTML = '';
+            stats.rows.slice().reverse().slice(0, 5).forEach(tx => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition-colors";
+                tr.innerHTML = `
+                    <td class="p-3 border-b text-slate-500">${formatDate(tx.date)}</td>
+                    <td class="p-3 border-b"><span class="bg-slate-100 px-2 py-1 rounded text-xs font-bold text-slate-600">${tx.category}</span></td>
+                    <td class="p-3 border-b text-right font-bold ${tx.type === 'Income' ? 'text-emerald-600' : 'text-red-500'}">
+                        ${tx.type === 'Income' ? '+' : '-'}${formatCurrency(tx.amount)}
+                    </td>
+                    <td class="p-3 border-b text-right">
+                        <button onclick="deleteTx(${tx.id})" class="text-red-500 hover:text-red-700 text-xs font-medium transition-colors">Delete</button>
+                    </td>
+                `;
+                dashTable.appendChild(tr);
+            });
+
+            // 2. Update Report HTML (Static parts)
+            document.getElementById('report-username').innerText = username;
+            document.getElementById('rep-income').innerText = formatCurrency(stats.income);
+            document.getElementById('rep-expense').innerText = formatCurrency(stats.expense);
+            document.getElementById('rep-balance').innerText = formatCurrency(stats.balance);
+            document.getElementById('rep-balance').className = `text-3xl font-bold ${stats.balance >= 0 ? 'text-emerald-500' : 'text-red-500'}`;
+            document.getElementById('rep-savings').innerText = stats.savingsRate + '%';
+
+            // Category Table in Report
+            const catTable = document.getElementById('cat-table-body');
+            catTable.innerHTML = '';
+            Object.entries(stats.categories).sort((a,b) => b[1] - a[1]).forEach(([cat, amt]) => {
+                const tr = document.createElement('tr');
+                const percent = ((amt / stats.expense) * 100).toFixed(1);
+                tr.innerHTML = `
+                    <td class="p-3 border-b border-slate-100 font-medium">${cat}</td>
+                    <td class="p-3 border-b border-slate-100 text-right text-slate-600">${formatCurrency(amt)}</td>
+                    <td class="p-3 border-b border-slate-100 text-right text-slate-400">${percent}%</td>
+                `;
+                catTable.appendChild(tr);
+            });
+
+            // Transaction History Table in Report
+            const txTable = document.getElementById('tx-table-body');
+            txTable.innerHTML = '';
+            stats.rows.forEach((tx, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = idx % 2 === 0 ? 'bg-white' : 'bg-slate-50';
+                tr.innerHTML = `
+                    <td class="p-2 border-b border-slate-100">${formatDate(tx.date)}</td>
+                    <td class="p-2 border-b border-slate-100 text-[10px] uppercase font-bold text-slate-400">${tx.type}</td>
+                    <td class="p-2 border-b border-slate-100">${tx.category}</td>
+                    <td class="p-2 border-b border-slate-100">${tx.payee}</td>
+                    <td class="p-2 border-b border-slate-100 text-right ${tx.type === 'Income' ? 'text-emerald-600' : 'text-red-500'} font-medium">${formatCurrency(tx.amount)}</td>
+                    <td class="p-2 border-b border-slate-100 text-right text-slate-400 text-xs">${formatCurrency(tx.runningBalance)}</td>
+                `;
+                txTable.appendChild(tr);
+            });
+        }
+
+        // --- Chart Rendering ---
+        function renderCharts() {
+            const stats = calculateStats();
+            const pieData = Object.values(stats.categories);
+            const pieLabels = Object.keys(stats.categories);
+            const colors = ['#0B5FFF', '#10B981', '#EF4444', '#F59E0B', '#8B5CF6', '#EC4899'];
+
+            // Destroy existing
+            if(pieChartSummary) pieChartSummary.destroy();
+            if(lineChartSummary) lineChartSummary.destroy();
+            if(pieChartDetail) pieChartDetail.destroy();
+
+            // 1. Pie Summary
+            const ctxPieSum = document.getElementById('chart-pie-summary').getContext('2d');
+            pieChartSummary = new Chart(ctxPieSum, {
+                type: 'doughnut',
+                data: {
+                    labels: pieLabels,
+                    datasets: [{
+                        data: pieData,
+                        backgroundColor: colors,
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        animateScale: true,
+                        animateRotate: true
+                    },
+                    plugins: { legend: { position: 'right' } }
+                }
+            });
+
+            // 2. Line Summary
+            const ctxLine = document.getElementById('chart-line-summary').getContext('2d');
+            lineChartSummary = new Chart(ctxLine, {
+                type: 'line',
+                data: {
+                    labels: stats.chartLabels,
+                    datasets: [{
+                        label: 'Balance',
+                        data: stats.chartData,
+                        borderColor: '#0B5FFF',
+                        tension: 0.4, // Smoother curve
+                        pointRadius: 2,
+                        fill: true,
+                        backgroundColor: 'rgba(11, 95, 255, 0.05)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 1000,
+                        easing: 'easeOutQuart'
+                    },
+                    plugins: { legend: { display: false } },
+                    scales: { 
+                        x: { grid: { display: false } },
+                        y: { grid: { borderDash: [5, 5] } }
+                    }
+                }
+            });
+
+            // 3. Pie Detail (Large)
+            const ctxPieDet = document.getElementById('chart-pie-detail').getContext('2d');
+            pieChartDetail = new Chart(ctxPieDet, {
+                type: 'pie',
+                data: {
+                    labels: pieLabels,
+                    datasets: [{
+                        data: pieData,
+                        backgroundColor: colors,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        animateScale: true,
+                        animateRotate: true,
+                        duration: 1200
+                    },
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            });
+        }
+
+
+        // --- Interaction ---
+        function switchView(viewName) {
+            const dash = document.getElementById('dashboard-view');
+            const rep = document.getElementById('report-view');
+            const btnDash = document.getElementById('btn-dashboard');
+            const btnRep = document.getElementById('btn-report');
+
+            if(viewName === 'report' && rep.classList.contains('hidden')) {
+                // Switching to Report
+                showLoading(() => {
+                    dash.classList.add('hidden');
+                    rep.classList.remove('hidden');
+                    // Add animation class
+                    rep.classList.add('fade-in');
+                    
+                    btnRep.className = "px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg transition-all duration-200";
+                    btnDash.className = "px-4 py-2 text-sm font-medium text-slate-500 hover:text-blue-600 transition-all duration-200";
+                    
+                    setTimeout(() => {
+                        renderCharts();
+                    }, 100);
+                });
+
+            } else if(viewName === 'dashboard' && dash.classList.contains('hidden')) {
+                // Switching to Dashboard
+                showLoading(() => {
+                    rep.classList.add('hidden');
+                    dash.classList.remove('hidden');
+                    // Add animation class
+                    dash.classList.add('fade-in');
+                    
+                    btnDash.className = "px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg transition-all duration-200";
+                    btnRep.className = "px-4 py-2 text-sm font-medium text-slate-500 hover:text-blue-600 transition-all duration-200";
+                });
+            }
+        }
+
+        document.getElementById('tx-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            
+            showLoading(() => {
+                const newTx = {
+                    id: Date.now(),
+                    date: document.getElementById('inp-date').value,
+                    type: document.getElementById('inp-type').value,
+                    amount: parseFloat(document.getElementById('inp-amount').value),
+                    category: document.getElementById('inp-category').value,
+                    payee: document.getElementById('inp-payee').value,
+                    note: document.getElementById('inp-note').value
+                };
+                transactions.push(newTx);
+                saveData();
+                updateUI();
+                
+                // Clear Inputs (except date/type)
+                document.getElementById('inp-amount').value = '';
+                document.getElementById('inp-payee').value = '';
+                document.getElementById('inp-note').value = '';
+            });
+        });
+
+        function deleteTx(id) {
+            if(confirm('Delete transaction?')) {
+                showLoading(() => {
+                    transactions = transactions.filter(t => t.id !== id);
+                    saveData();
+                    updateUI();
+                });
+            }
+        }
+
+    </script>
+</body>
+</html>
